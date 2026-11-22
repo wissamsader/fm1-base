@@ -1541,7 +1541,10 @@ def build_web():
     web = {f: (APP / "web" / "emu" / f if (APP / "web" / "emu" / f).exists() else SRC / "web" / "emu" / f)
            for f in ("index.html", "worklet.js")}
     page = web["index.html"].read_text()
-    page = page.replace("{{NAME}}", CONF.get("name", NAME)).replace("{{ID}}", NAME)
+    shown = next((m[1] for h in sorted(APP.glob("*.h"))   # (the page shows the app's own name, APP_NAME, as its screen
+                  for m in [re.search(r'^#define APP_NAME "([^"]*)"', h.read_text(errors="ignore"), re.M)] if m),
+                 CONF.get("name", NAME))                  # does: "RAGA MEOW", where fm1.toml's name is its files' RAGAMEOW)
+    page = page.replace("{{NAME}}", shown).replace("{{ID}}", NAME)
     page = page.replace("{{PANEL_JS}}", re.sub(r"^export\s+", "", (SRC / "web" / "fm1panel.js").read_text(), flags=re.M))
     (emu / "index.html").write_text(page)
     shutil.copy(web["worklet.js"], emu / "worklet.js")
