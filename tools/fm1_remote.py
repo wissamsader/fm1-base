@@ -247,6 +247,8 @@ def format_crash(r, elf=None):
 class FM1:
     def __init__(self, port=None, elf=None):
         import importlib
+        fm1ports.midi_ready()                        # (python-rtmidi would abort the whole Python if the MIDI
+                                                     # service refused it a client: fm1ports.midi_ready)
         self.mido = importlib.import_module("mido")   # (here: the parser above needs no MIDI)
         try:
             self.inp, self.out, self.name = fm1ports.connect(port, mido=self.mido)

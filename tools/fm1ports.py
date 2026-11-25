@@ -27,7 +27,48 @@ TRIES, TIMEOUT = 3, 0.5
 Found = namedtuple("Found", "input output firmware words")
 
 
+_ready = False
+
+
+def midi_ready(wait=10.0):
+    """Before the first MIDI port of a process: macOS's MIDI service gives a client, or a moment later it does.
+    python-rtmidi (1.5.8) cannot say when the service refuses it its client (OSStatus -304, for a moment after an FM-1
+    restarts on USB, or with the service busy): it aborts the whole Python, and macOS shows "Python quit
+    unexpectedly" (MidiInCore::getCoreMidiClientSingleton). So the service is asked here first, by CoreMIDI itself,
+    and waited for. Elsewhere than macOS, nothing to do. A service that never answers: RuntimeError, said plainly"""
+    global _ready
+    import sys
+    if _ready or sys.platform != "darwin":
+        return
+    import ctypes
+    import ctypes.util
+    cm = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreMIDI"))
+    cf = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    cm.MIDIClientCreate.restype = ctypes.c_int32
+    cm.MIDIClientCreate.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    cm.MIDIClientDispose.argtypes = [ctypes.c_uint32]
+    name = cf.CFStringCreateWithCString(None, b"fm1ports check", 0x08000100)   # (kCFStringEncodingUTF8)
+    t0, err = time.monotonic(), 0
+    try:
+        while True:
+            client = ctypes.c_uint32(0)
+            err = cm.MIDIClientCreate(name, None, None, ctypes.byref(client))
+            if err == 0:
+                cm.MIDIClientDispose(client)
+                _ready = True
+                return
+            if time.monotonic() - t0 >= wait:
+                raise RuntimeError(f"macOS's MIDI service gives no client (OSStatus {err}): try again in a moment")
+            time.sleep(0.25)
+    finally:
+        cf.CFRelease(name)
+
+
 def _mido(mido):
+    midi_ready()
     if mido is None:
         import mido
     return mido

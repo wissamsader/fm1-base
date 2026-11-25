@@ -194,6 +194,7 @@ class MidoLink:
     """one MIDI in/out pair with a SysEx queue"""
 
     def __init__(self, backend, in_name, out_name):
+        fm1ports.midi_ready()
         import mido
         self.backend, self.name, self.mido = backend, in_name, mido
         self.q = queue.Queue()
@@ -240,6 +241,7 @@ class MidoLink:
 
 class MidoBackend:
     def __init__(self):
+        fm1ports.midi_ready()            # (python-rtmidi would abort the whole Python if the MIDI service refused it)
         import mido
         self.mido = mido
         self.answered = set()               # ports that answered the screen reader's HELLO (Updater.answering),
