@@ -283,6 +283,8 @@ void plat_lights_mid(uint32_t b, uint32_t k)
     mid_keys = k & ~lit_keys;
     mirror_mid(b & ((1u << NB) - 1u), k);
 }
+static uint32_t breath_keys;            /* plat_lights_breath's keys (the device's scan makes their breath) */
+void plat_lights_breath(uint32_t b, uint32_t k) { (void)b; breath_keys = k & ~lit_keys; }
 static int glow_on = 1;                 /* the device's button glow (plat_glow) */
 void plat_glow(int on) { glow_on = on; }
 void plat_play_red(int red) { (void)red; }      /* the device's PLAY colour: green, red while recording */

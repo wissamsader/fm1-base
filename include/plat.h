@@ -81,6 +81,10 @@ void plat_lights(uint32_t buttons, uint32_t keys, uint32_t dim_buttons, uint32_t
 /* a third level, between the glow and lit (~12 % of lit; ~8 % with glow 1): these buttons and keys, unless lit, until
  * the next call (0, 0: none). Call it after plat_lights each time the lights change */
 void plat_lights_mid(uint32_t buttons, uint32_t keys);
+/* these breathe, unless lit: felucca-bsp's breath (fm1_led_breath), dark up to ~60 % of lit and back on a smooth curve,
+ * all in step, made by the scan itself (FM1_LED_BREATH_FRAMES frames a breath: an app sets it in app.h, a power of 2;
+ * 1024 ~1.1 s at the 10 kHz scan); until the next call (0, 0: none). Call it after plat_lights */
+void plat_lights_breath(uint32_t buttons, uint32_t keys);
 /* the dim ones at any brightness, not the glow's two (an app with APP_DIM_LEVELS): ns is the pulse each scan frame, in
  * nanoseconds (a lit LED is lit ~95 us a frame, plat_lights' glow 2 is 3,200 ns and glow 1 1,600 ns); the FM-1 takes
  * 500 .. 4,000, a value outside it is clamped to it. 0 hands the dim ones back to plat_lights' glow. One pulse serves
