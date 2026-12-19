@@ -34,6 +34,11 @@ SECTIONS
                 .classic_lmp_code .link_bulk_code .classic_rf_code .lmp_irq_code .ble_gatt_code .ble_ll_code
                 .ble_rf_code .bt_rf_code .hci_interface_code .vendor_manager_code .device_manager_code)
               *(.*_const)
+              *(.dab43_text)    /* (DABKE 0.43: its engine's new code, after all the rest: app/dabke.h DAB43E_CODE) */
+              *(.dab44_text) *(.dab44_ro)   /* (DABKE 0.44: its new code, then its new constants, after 0.43's:
+                                             * app/dabke.h DAB44E_CODE, DAB44_RO) */
+              *(.dab45_text)    /* (DABKE 0.45: its fixes' code, after 0.44's: app/dabke.h DAB45E_CODE, DAB45_CODE) */
+              *(.dab46_text) *(.dab46_ro)   /* (DABKE 0.46: the battery's number, after 0.45's: app/dabke.h DAB46_CODE) */
               . = ALIGN(4); _etext = .; } > XIP
     /* .c1_text: an app's second core's RAM loop (tools/build.py), copied and guarded with the rest; .app_ram: the
      * app's own RAM code (plat.h PLAT_RAM_CODE), the same, calling only RAM code (tools/ramcode.py checks) */
@@ -46,7 +51,9 @@ SECTIONS
                                                       * images: main_fm1.c) */
     .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) *(.*_data) . = ALIGN(4); _data_end = .; } > RAM AT > XIP
     _data_load = LOADADDR(.data);
-    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) . = ALIGN(4); _bss_end = .; } > RAM
+    /* (DABKE 0.43: .dab43_zero, its engine's new statics, after all the rest: app/dabke.h DAB43E_BSS) */
+    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) *(.dab43_zero) *(.dab46_zero) . = ALIGN(4);
+                      _bss_end = .; } > RAM
     .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
     .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
     /* the cache RAM's objects (plat.h plat_cache_ram): zeroed by its test at the start, not by the boot; for an
