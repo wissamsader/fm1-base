@@ -278,12 +278,13 @@ static void ota_show(uint32_t step, int32_t code)
     fm1_delay_ms(1500);
 }
 static void radio_clean_exit(void);
+static void usb_leave(void);                               /* (DABKE 0.47: main_fm1.c's end) */
 static void ota_commit(const uint8_t *parm)
 {
     radio_clean_exit();                                   /* an update, not a crash: Bluetooth starts again after it */
     bootguard.pending = 0;                              /* intentional reset */
     bootguard.failed = 0;                               /* a new install starts with a clean slate */
-    usb_detach();
+    ((void)usb_detach, usb_leave());
     fm1_delay_ms(30);
     fm1_enter_update(parm);
 }

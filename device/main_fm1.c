@@ -1130,12 +1130,14 @@ static void fm1_fault(const fm1_crash_t *c)
     fm1_reboot();
 }
 
+static void usb_leave(void);                               /* (DABKE 0.47: this file's end) */
+static void usb_retry2(uint32_t now_ms);
 #ifdef APP_RESTART                                  /* (built for an app that asks for it: another's image as it was) */
 void plat_restart(void)
 {
     app_panic();
     fm1_audio_stop();
-    usb_detach();
+    ((void)usb_detach, usb_leave());                /* (the old one named: the compiler keeps its order) */
     fm1_delay_ms(30);
     bootguard.pending = 0;                          /* intentional reset: not a failed boot */
     radio_clean_exit();
@@ -1151,7 +1153,7 @@ static void enter_uboot(const char *why)
     lcd_fill(0, 0, 240, 240, C_BLACK);
     sys_box(0, 110, 240, SYS_S, why, C_WHITE, 1);
     fm1_delay_ms(20);
-    usb_detach();
+    ((void)usb_detach, usb_leave());                /* (the old one named: the compiler keeps its order) */
     fm1_delay_ms(30);
     bootguard.pending = 0;                          /* intentional reset: not a failed boot */
     radio_clean_exit();
@@ -1243,6 +1245,7 @@ static void splash(void)                           /* the app's (APP_SPLASH), or
     lcd_sync();
 }
 
+int32_t adc_read47(uint32_t ch);                    /* (DABKE 0.47: this file's end) */
 static void fm1_main(void)
 {
     int32_t knob = 512 * 16;
@@ -1396,13 +1399,13 @@ static void fm1_main(void)
 #if FELUCCA_USB_HOST
         usb_host_task(fm1_ms);                      /* the host's mode change and connecting (plat_usb_host) */
 #endif
-        usb_retry(fm1_ms);
+        ((void)usb_retry, usb_retry2(fm1_ms));      /* (the old one named: the compiler keeps its order) */
         if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
             bootguard.pending = 0;
             bootguard.failed = 0;
         }
         {   /* MASTER: smoothed, 0..4092; with the keys' readings on, the scan owns the converter and reads it too */
-            int32_t a = fm1_an.con || fm1_an.pend ? (int32_t)fm1_an.master : fm1_adc_read(FM1_ADC_MASTER);
+            int32_t a = fm1_an.con || fm1_an.pend ? (int32_t)fm1_an.master : ((void)fm1_adc_read, adc_read47(FM1_ADC_MASTER));
             if (a >= 0) {
                 knob += (a * 16 - knob) / 8;
                 master_pos = mirror_in_master(remote.master >= 0 ? (uint32_t)remote.master : (uint32_t)(knob / 4));
@@ -1411,7 +1414,7 @@ static void fm1_main(void)
 #ifdef FM1_BATT_EVERY                               /* (felucca-bsp's scan reads the battery too) */
         if (fm1_ms - batt_t >= 100u) {              /* the battery, ten times a second (plat_battery); the scan's
                                                      * reading while it owns the converter (the keys' readings on) */
-            int32_t b = fm1_an.con || fm1_an.pend ? (int32_t)fm1_an.batt : fm1_adc_read(FM1_ADC_BATT);
+            int32_t b = fm1_an.con || fm1_an.pend ? (int32_t)fm1_an.batt : ((void)fm1_adc_read, adc_read47(FM1_ADC_BATT));
 #else
         if (!fm1_an.con && !fm1_an.pend && fm1_ms - batt_t >= 100u) {   /* the battery, ten times a second (plat_battery) */
             int32_t b = fm1_adc_read(FM1_ADC_BATT);
@@ -1576,4 +1579,141 @@ void fm1_cstart(void)
     fm1_main();
     for (;;)
         ;
+}
+
+/* (DABKE 0.47) THE MAIN LOOP'S CONVERTER, NOT WAITED FOR. Up to 0.46 the loop read MASTER with fm1_adc_read in every pass
+ * and the battery ten times a second, and each call waits until its conversion is done: a quarter of the loop's time in
+ * a heavy jam (THAI on his FM-1, 12-22), time the keys and the screen waited too. adc_read47 is called in its place, the
+ * same way: a conversion is started in one call and its reading handed over in a later one (THAI 0.24's adc24_go and
+ * adc24_take, in one function, so nothing of the old code moves). MASTER's call, once a pass, does the converter's work:
+ *   the reading of MASTER's conversion if it is there, else -1 (the loop leaves the knob as it is);
+ *   the battery's, if that is the one that ended, is put aside (and MASTER's reading is -1 this once);
+ *   then the next one is started: the battery's if it was asked for, else MASTER's.
+ * The battery's call never touches the converter: it hands over what was put aside since its last call (0: nothing, the
+ * loop leaves the battery as it is) and asks for a fresh one. The first after the power-on waits for its reading as up to
+ * 0.46, so the home page has its number at once.
+ * While the scan has the converter (KEY TOUCH, PRESSURE: fm1_an) the loop does not call here. The scan, and plat_sense's
+ * own read, start by clearing the converter and leave it cleared, so a conversion of here's from before never looks done
+ * after them: it is given up once 20 ms have gone by, as one that never ends is, and what was put aside with it (a
+ * battery reading from before the scan is not a fresh one).
+ * Code and variables after everything 0.46 has (app.ld .dab47_text, .dab47_zero) */
+struct { uint32_t at; int16_t batt; uint8_t on, ask; } adc47 __attribute__((section(".dab47_zero")));   /* the conversion
+                                                     * under way (on: its channel + 1, 0 none) since at; the battery's
+                                                     * reading put aside (0 none); ask: 0 the battery never read, 1 wanted
+                                                     * next, 2 not now */
+static __attribute__((section(".dab47_text"), disable_tail_calls)) inline __attribute__((always_inline)) int32_t adc47w(uint32_t ch)
+{
+    int32_t r = -1;
+    if (ch == FM1_ADC_BATT) {
+        r = adc47.batt;
+        if (!adc47.ask) {
+            r = fm1_adc_read(ch);
+            adc47.on = 0;                            /* (it took the converter from MASTER's) */
+        }
+        adc47.batt = 0;
+        adc47.ask = 1;
+        return r;
+    }
+    if (adc47.on) {
+        if (fm1_adc_done47()) {
+            int32_t v = (int32_t)fm1_adc_take47();
+            if (adc47.on == FM1_ADC_BATT + 1u)
+                adc47.batt = (int16_t)v;
+            else
+                r = v;
+        } else if (fm1_ms - adc47.at <= 20u)
+            return -1;
+        else {
+            fm1_adc_abort47();
+            adc47.batt = 0;
+        }
+    }
+    ch = FM1_ADC_MASTER;
+    if (adc47.ask == 1u) {
+        adc47.ask = 2;
+        ch = FM1_ADC_BATT;
+    }
+    adc47.on = (uint8_t)(ch + 1u);
+    adc47.at = fm1_ms;
+    fm1_adc_start(ch, FM1_ADC_CON_SDK);
+    return r;
+}
+__attribute__((noinline, section(".dab47_text"), disable_tail_calls)) int32_t adc_read47(uint32_t ch) { return adc47w(ch); }
+
+/* (DABKE 0.47) OFF THE BUS WITH THE LAST QUESTION ANSWERED. usb_detach takes the pads away at once, and the computer asks EP1
+ * without a pause: a question of its was then left in a small hub, and the next connection had a dead MIDI line or did not come up
+ * at all: the installs that froze (his laptop's log of 12-22: 10 dead lines in 19 such, 3 in 105 others). What we still have
+ * to say goes out first, the next question gets a STALL, a whole answer and the last one the computer wants, then the old way.
+ * (THAI 0.24's; 84 of 84 good on his FM-1, 12-23.) Late code: nothing old moves */
+static __attribute__((noinline, section(".usb2_text"), disable_tail_calls)) void usb_leave(void)
+{
+#if FELUCCA_USB_HOST
+    if (!uh.on)
+#endif
+    {
+        usb.up = 0;                                 /* usb_poll (TIMER5) keeps off the SIE from here */
+        RING_PUBLISH();
+        if (fm1_usb_sie_on() && usb.config) {       /* (not set up: nobody asks EP1) */
+            uint32_t n;
+            sie_wr(S_INDEX, 1);
+            for (n = 0; n < 5u && !usb.timeouts && (sie_rd(S_TXCSR1) & 0x01u); n++)
+                fm1_delay_ms(1);                    /* (a packet of ours that waits: 5 ms at most, nobody may be asking) */
+            if (!usb.timeouts) {                    /* (no answer: no cable) */
+                sie_wr(S_TXCSR1, 0x10u);            /* SendStall */
+                for (n = 0; n < 5u && !(sie_rd(S_TXCSR1) & 0x20u); n++)   /* SentStall */
+                    fm1_delay_ms(1);
+                fm1_delay_ms(2);                    /* (the hub hands it on) */
+            }
+        }
+    }
+    usb_detach();
+}
+
+/* (DABKE 0.47) usb_retry without standing still, for the main loop (THAI 0.24's usb_retry24). Started without a cable the USB
+ * block does not answer, and each second's try held the keys, the knobs and the screen for its 25 ms and for six timeouts.
+ * The same steps in the same order: the reset in one pass, the rest in one pass 26 ms or more later. A register that does
+ * not answer twice ends the try, and the next second's starts from the reset again: the port is up only with all six written, one
+ * after the other. (usb_retry counts failures in a row, so a cable that comes in the middle of its six could leave the port
+ * up without the first ones; rare there, 3.6 ms wide) */
+static uint8_t usb2_st __attribute__((section(".usb2_zero")));   /* 0 waiting for the next try, 1 reset */
+static __attribute__((noinline, section(".usb2_text"), disable_tail_calls)) void usb_retry2(uint32_t now_ms)
+{
+    uint32_t i, again = 0;
+#if FELUCCA_USB_HOST
+    if (uh.on) {
+        usb2_st = 0;
+        return;
+    }
+#endif
+    if (usb.up || usb.detached) {
+        usb2_st = 0;
+        return;
+    }
+    if (usb2_st != 1u) {
+        if (now_ms - usb_retry_ms < 1000u)
+            return;
+        usb_retry_ms = now_ms;
+        usb.retries++;
+        usb.timeouts = 0;
+        fm1_usb_reset();                            /* reset whatever was left */
+        usb2_st = 1;
+        return;
+    }
+    if (now_ms - usb_retry_ms < 26u)
+        return;
+    usb2_st = 0;
+    fm1_usb_attach(ep0buf);
+    for (i = 0; i < 6u; i++) {                      /* the registers usb_start writes, with its values */
+        sie_wr(i == 0u ? S_POWER : i == 1u ? S_INTRUSBE : S_INTRTX1E + (i - 2u), i == 0u ? 0x60u : i == 1u ? 0x07u : i == 2u ? 0x01u : 0u);
+        if (!usb.timeouts) {                        /* (0 from the reset on) */
+            again = 0;
+            continue;
+        }
+        if (again)                                  /* not answered twice: this try is over */
+            return;
+        again = 1;                                  /* once more: the block has just been switched on */
+        i--;
+    }
+    fm1_usb_ep_enable(0x1Fu);
+    usb.up = 1;
 }

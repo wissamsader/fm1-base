@@ -39,6 +39,8 @@ SECTIONS
                                              * app/dabke.h DAB44E_CODE, DAB44_RO) */
               *(.dab45_text)    /* (DABKE 0.45: its fixes' code, after 0.44's: app/dabke.h DAB45E_CODE, DAB45_CODE) */
               *(.dab46_text) *(.dab46_ro)   /* (DABKE 0.46: the battery's number, after 0.45's: app/dabke.h DAB46_CODE) */
+              *(.dab47_text)    /* (DABKE 0.47: its code, after 0.46's: app/dabke.h DAB47_CODE, device/main_fm1.c adc_read47) */
+              *(.usb2_text)     /* (DABKE 0.47: the USB, main_fm1.c's end; after everything else, so nothing old moves) */
               . = ALIGN(4); _etext = .; } > XIP
     /* .c1_text: an app's second core's RAM loop (tools/build.py), copied and guarded with the rest; .app_ram: the
      * app's own RAM code (plat.h PLAT_RAM_CODE), the same, calling only RAM code (tools/ramcode.py checks) */
@@ -52,9 +54,9 @@ SECTIONS
     .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) *(.*_data) . = ALIGN(4); _data_end = .; } > RAM AT > XIP
     _data_load = LOADADDR(.data);
     /* (DABKE 0.43: .dab43_zero, its engine's new statics, after all the rest: app/dabke.h DAB43E_BSS) */
-    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) *(.dab43_zero) *(.dab46_zero) . = ALIGN(4);
+    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) *(.dab43_zero) *(.dab46_zero) *(.dab47_zero) *(.usb2_zero) . = ALIGN(4);
                       _bss_end = .; } > RAM
-    .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
+    .pool (NOLOAD) : { _pool_start = .; *(.pool*) *(.dab47_pool) . = ALIGN(4); _pool_end = .; } > POOL
     .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
     /* the cache RAM's objects (plat.h plat_cache_ram): zeroed by its test at the start, not by the boot; for an
      * object whose every user checks plat_cache_ram() first (without the test passed it is not RAM). Empty in
