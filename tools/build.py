@@ -17,6 +17,8 @@
 APP_DIR holds the app (app.h, app.c, its sources) and its fm1.toml:
   name = "TEMPLATE"          the build's file names (lower case)
   id_prefix = "FM-1_0"       package identity: dev builds are the prefix + "00", releases the prefix + XXYYZZ
+  release_id = "FM-1_0..."   a release's identity, where its version's own digits are another firmware's: the prefix
+                             and six digits (without it: the version's)
   usb_manufacturer = "..."   the USB names (felucca-bsp FELUCCA_USB_MANUFACTURER / FELUCCA_USB_PRODUCT)
   usb_product = "..."
   o2 = ["dsp/engine.c"]      separate units compiled at -O2 (the app's DSP), relative to APP_DIR (globs too); each with
@@ -1710,6 +1712,10 @@ def main():
         if not m:
             raise SystemExit(f"--release {a.release}: use X.Y[.Z][-suffix], up to two digits each")
         PRODUCT = prefix + "%02d%02d%02d" % (int(m[1]), int(m[2]), int(m[3] or 0))
+        if own := CONF.get("release_id"):        # (the version's digits are another firmware's: its own instead)
+            if not re.fullmatch(re.escape(prefix) + r"\d{6}", own):
+                raise SystemExit(f"fm1.toml release_id {own!r}: id_prefix {prefix} and six digits")
+            PRODUCT = own
         VERSION = a.release.upper()
         RELEASE = a.release
         name = f"{STEM}-{a.release}.fwsc"
